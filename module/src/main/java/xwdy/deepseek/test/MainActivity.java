@@ -29,6 +29,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -544,6 +545,12 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 showDiagnostics();
+            }
+        });
+        member(advanced, "赞助支持", new Runnable() {
+            @Override
+            public void run() {
+                showSponsor();
             }
         });
         member(advanced, "关于 MCTGA", new Runnable() {
@@ -3041,7 +3048,7 @@ public class MainActivity extends Activity {
                 + "· 主题常驻：限制商店运行与缓存写入，以阻止试用到期恢复。\n\n"
                 + "系统门槛为 ColorOS 11+ / realme UI 2.0+。具体兼容性取决于系统及应用版本。\n\n"
                 + "主题常驻需要可用的 Shizuku 或 Root 通道。"
-                + "无有效主题时不注入背景。本应用不提供主题素材。");
+                + "本应用不提供主题素材。");
         box.addView(t);
 
         // 相关链接
@@ -3084,6 +3091,81 @@ public class MainActivity extends Activity {
             w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+    }
+
+    /** 赞助：两张收款码从 drawable 读；资源缺失时给文字提示，不崩溃。 */
+    private void showSponsor() {
+        final Dialog dlg = new Dialog(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(10));
+        box.setBackground(rounded(COLOR_CARD, COLOR_LINE, 20));
+
+        TextView title = new TextView(this);
+        title.setText("赞助支持");
+        title.setTextSize(15f);
+        title.setTextColor(COLOR_TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+
+        TextView intro = new TextView(this);
+        intro.setTextSize(12f);
+        intro.setTextColor(COLOR_SUB);
+        intro.setLineSpacing(dp(4), 1f);
+        intro.setText("这个项目是免费的，也没有任何付费功能。如果它帮到了你，可以扫码赞助一下，金额随意。\n\n"
+                + "赞助不解锁任何东西，也不影响任何功能。");
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(8);
+        box.addView(intro, ilp);
+
+        addSponsorQr(box, "sponsor_wechat", "微信支付");
+        addSponsorQr(box, "sponsor_alipay", "支付宝");
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        dlg.setContentView(sv);
+        dlg.show();
+        android.view.Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92),
+                    (int) (getResources().getDisplayMetrics().heightPixels * 0.78));
+        }
+    }
+
+    private void addSponsorQr(LinearLayout parent, String resName, String label) {
+        TextView cap = new TextView(this);
+        cap.setText(label);
+        cap.setTextSize(12.5f);
+        cap.setTextColor(COLOR_TEXT);
+        LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        capLp.topMargin = dp(16);
+        parent.addView(cap, capLp);
+
+        int id;
+        try {
+            id = getResources().getIdentifier(resName, "drawable", getPackageName());
+        } catch (Throwable t) {
+            id = 0;
+        }
+        if (id == 0) {
+            TextView miss = new TextView(this);
+            miss.setTextSize(11.5f);
+            miss.setTextColor(COLOR_FAINT);
+            miss.setText("（二维码未内置）");
+            parent.addView(miss);
+            return;
+        }
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(id);
+        iv.setAdjustViewBounds(true);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        parent.addView(iv, lp);
     }
 
     /** 一行可点击的外链。 */
