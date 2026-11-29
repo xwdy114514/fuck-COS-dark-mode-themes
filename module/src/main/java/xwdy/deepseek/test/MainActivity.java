@@ -48,7 +48,7 @@ import rikka.shizuku.Shizuku;
 /**
  * MCTGA 控制台。
  *
- * 分区：主题常驻（主功能）→ 深色适配（附加）→ 高级。
+ * 分区：主题常驻（主功能）→ 高级。
  * 身份：写 /data/theme 与重启应用要 Root；pm suspend/unsuspend 用 Shizuku 的 shell 即可；
  *       空文件替换（锁定/解锁）要能读写商店的 Android/data。
  */
@@ -79,14 +79,6 @@ public class MainActivity extends Activity {
             "com.heytap.themestore", "com.oplus.themestore", "com.nearme.themestore"
     };
 
-    private static final String[] ADAPTED_APPS = {
-            "com.android.settings", "com.android.contacts", "com.android.mms",
-            "com.coloros.filemanager", "com.coloros.alarmclock", "com.coloros.calendar",
-            "com.coloros.soundrecorder", "com.coloros.gallery3d", "com.coloros.video",
-            "com.coloros.digitalwellbeing", "com.coloros.familyguard", "com.heytap.cloud",
-            "com.heytap.health", "com.heytap.speechassist", "com.oplus.aimemory",
-            "com.oplus.tips", "com.coloros.shortcuts"
-    };
 
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -104,17 +96,10 @@ public class MainActivity extends Activity {
     private TextView tvRoot;
     private TextView tvShizuku;
     private TextView tvChannel;
-    private TextView tvEnv;
-    private LinearLayout darkBox;
-    private LinearLayout envCard;
     private TextView tvLog;
-    private TextView btnDark;
-    private TextView btnRestart;
     private TextView btnInstall;
     private TextView tvRiskNote;
-    private TextView btnFix;
     private TextView btnStoreImport;
-    private TextView btnOneKey;
     private TextView tvNoRootHint;
     private TextView tvGuide;
     private TextView btnGuide;
@@ -142,14 +127,11 @@ public class MainActivity extends Activity {
     private boolean storeSuspendedKnown;
     private boolean rootReady;
     private boolean rootChecked;
-    private boolean rootChecking, hookChecking, envChecking;
+    private boolean rootChecking, hookChecking;
     private String channelText = "—";
-    private EnvCheck.Report env;
-    private long envCheckedAt;
     private boolean foreground;
     private boolean blocked;
     private volatile boolean stopped;
-    private boolean pendingInstallRisk;
 
     private final Shizuku.OnBinderReceivedListener receivedListener =
             new Shizuku.OnBinderReceivedListener() {
@@ -238,15 +220,6 @@ public class MainActivity extends Activity {
         refreshGuide();
         // 从文件选择器返回时 onActivityResult 先于 onResume，风险确认对话框会弹不出来；
         // 这里补一次，等界面真正回到前台再问，而不是只丢一句 toast。
-        if (pendingInstallRisk) {
-            pendingInstallRisk = false;
-            post(new Runnable() {
-                @Override
-                public void run() {
-                    installTheme();
-                }
-            });
-        }
     }
 
     @Override
@@ -386,7 +359,7 @@ public class MainActivity extends Activity {
         root.addView(head);
 
         TextView sub = new TextView(this);
-        sub.setText("主题常驻 · 深色适配");
+        sub.setText("主题常驻");
         sub.setTextSize(11.5f);
         sub.setTextColor(COLOR_FAINT);
         sub.setPadding(0, dp(6), 0, 0);
@@ -505,7 +478,7 @@ public class MainActivity extends Activity {
         tvNoRootHint.setLineSpacing(dp(3), 1f);
         tvNoRootHint.setPadding(dp(2), dp(8), dp(2), 0);
         tvNoRootHint.setVisibility(View.GONE);
-        tvNoRootHint.setText("Root 不可用，重启适配应用功能已隐藏。可通过 Shizuku 使用主题常驻功能。");
+        tvNoRootHint.setText("Root 不可用；主题常驻功能可通过 Shizuku 使用。");
         manual.addView(tvNoRootHint);
         pair(manual,
                 button("锁定主题", BTN_SECONDARY, new Runnable() {
@@ -544,7 +517,6 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         refresh();
-                        refreshEnv(true);
                         toast("正在刷新状态…");
                     }
                 }));
@@ -556,54 +528,6 @@ public class MainActivity extends Activity {
         lockHint.setPadding(dp(2), dp(10), dp(2), 0);
         lockHint.setText("锁定用于阻止试用到期后恢复默认，效果取决于系统与商店版本。更换主题前请先解锁。");
         root.addView(lockHint);
-
-        // 附加功能
-        darkBox = new LinearLayout(this);
-        darkBox.setOrientation(LinearLayout.VERTICAL);
-        darkBox.setVisibility(View.GONE);   // 先隐藏；render() 按 Root + LSPosed 是否就绪决定显示
-        root.addView(darkBox);
-        section(darkBox, "深色适配");
-        envCard = card();
-        envCard.setBackground(rounded(COLOR_CARD_ALT, COLOR_LINE, 16));
-        tvEnv = new TextView(this);
-        tvEnv.setTextSize(12.5f);
-        tvEnv.setTextColor(COLOR_TEXT);
-        tvEnv.setLineSpacing(dp(4), 1f);
-        tvEnv.setText("检测中…");
-        envCard.addView(tvEnv);
-        darkBox.addView(envCard);
-
-        btnDark = button(darkSwitchText(), BTN_SECONDARY, new Runnable() {
-            @Override
-            public void run() {
-                toggleDark();
-            }
-        });
-        addBtn(darkBox, btnDark);
-        btnRestart = button(systemUiRestartText(), BTN_GHOST, new Runnable() {
-            @Override
-            public void run() {
-                toggleSystemUiRestart();
-            }
-        });
-        btnRestart.setTextColor(COLOR_WARN);
-        addBtn(darkBox, btnRestart);
-        btnFix = button("补齐主题资源", BTN_GHOST, new Runnable() {
-            @Override
-            public void run() {
-                installTheme();
-            }
-        });
-        addBtn(darkBox, btnFix);
-
-        btnOneKey = button("重启适配应用与 SystemUI", BTN_GHOST, new Runnable() {
-            @Override
-            public void run() {
-                oneKey();
-            }
-        });
-        btnOneKey.setTextColor(COLOR_WARN);
-        addBtn(darkBox, btnOneKey);
 
         // 高级
         section(root, "高级");
@@ -656,7 +580,6 @@ public class MainActivity extends Activity {
         helpBody.setText("1. 选择主题文件，前往主题商店。\n"
                 + "2. 在商店中点「免费试用」或「应用」，完成后返回。\n"
                 + "3. 确认主题已应用，再锁定；更换前先解锁。\n\n"
-                + "深色适配需 Root、LSPosed 及已应用的主题。未应用主题时保留原生界面。\n"
                 + "更新模块或更换主题后，请结束并重新打开目标应用。重启 SystemUI 可能短暂黑屏，无需反复执行。");
         help.addView(helpBody);
         TextView helpNote = new TextView(this);
@@ -927,14 +850,6 @@ public class MainActivity extends Activity {
                 btnInstall.setText(isColorOs ? "仅支持 ColorOS 11+ / realme UI 2.0+，当前已停用"
                         : "仅支持 OPPO 系系统（ColorOS / realme UI），当前已停用");
             }
-            if (btnDark != null) {
-                btnDark.setEnabled(false);
-                btnDark.setAlpha(0.45f);
-            }
-            if (btnFix != null) {
-                btnFix.setEnabled(false);
-                btnFix.setAlpha(0.45f);
-            }
         }
         if (tvSystem != null) {
             boolean okOs = OsVersion.supported();
@@ -971,21 +886,10 @@ public class MainActivity extends Activity {
         paint(tvShizuku, sh, sh.startsWith("已授权") ? COLOR_ACCENT : COLOR_WARN);
         paint(tvChannel, channelText, COLOR_SUB);
         boolean hasRoot = rootChecked && rootReady;
-        // 深色入口只在 Root + LSPosed 都就绪时出现（产品规则：不满足时用户看不到）
-        boolean darkAvailable = rootChecked && rootReady && hookChecked && hookReady;
-        if (darkBox != null) darkBox.setVisibility(darkAvailable ? View.VISIBLE : View.GONE);
         if (btnInstall != null) btnInstall.setVisibility(View.VISIBLE);
         if (tvRiskNote != null) tvRiskNote.setVisibility(View.VISIBLE);
-        if (envCard != null) envCard.setVisibility(View.VISIBLE);
-        if (btnDark != null) btnDark.setVisibility(View.VISIBLE);
-        if (btnFix != null) btnFix.setVisibility(hookReady ? View.VISIBLE : View.GONE);
-        boolean os17 = OsVersion.supported();
-        if (btnDark != null) { btnDark.setEnabled(os17); btnDark.setAlpha(os17 ? 1f : 0.4f); }
-        if (btnOneKey != null) { btnOneKey.setEnabled(os17); btnOneKey.setAlpha(os17 ? 1f : 0.4f); }
-        if (btnOneKey != null) btnOneKey.setVisibility(darkAvailable && hasRoot ? View.VISIBLE : View.GONE);
         if (btnStoreImport != null) btnStoreImport.setVisibility(hasRoot ? View.GONE : View.VISIBLE);
         if (tvNoRootHint != null) tvNoRootHint.setVisibility(hasRoot ? View.GONE : View.VISIBLE);
-        renderEnv();
     }
 
 
@@ -994,30 +898,6 @@ public class MainActivity extends Activity {
         v.setTextColor(color);
     }
 
-    private void renderEnv() {
-        if (tvEnv == null) return;
-        StringBuilder sb = new StringBuilder();
-        sb.append("适配开关：").append(darkOn() ? "已开启" : "已关闭");
-        if (env == null) {
-            sb.append('\n').append("环境检测中…");
-        } else {
-            sb.append('\n').append("环境：").append(env.verdict);
-            if (env.level == EnvCheck.LEVEL_USABLE && !env.samplePkg.isEmpty()) {
-                sb.append('\n').append(env.samplePkg).append(" 夜间资源 ")
-                        .append(env.sampleNight).append(" 项");
-            }
-        }
-        if (hookChecked && hookUnknown) sb.append('\n').append("LSPosed 状态未确认，请检查 Root 授权。");
-        else if (hookChecked && !hookReady) sb.append('\n').append("未检测到 LSPosed 运行，暂不能注入主题资源。");
-        if (!darkOn()) sb.append('\n').append("适配已关闭。结束并重新打开目标应用后，停止注入主题资源。");
-        if (!OsVersion.colorOs()) {
-            sb.append('\n').append("当前系统不符合 ColorOS / realme UI 要求，功能已停用。");
-        } else if (!OsVersion.supported()) {
-            sb.append('\n').append("深色适配已停用（").append(OsVersion.unsupportedHint()).append("）");
-        }
-        tvEnv.setText(sb.toString());
-        if (btnDark != null) btnDark.setText(darkSwitchText());
-    }
 
     private String brief(String text) {
         String[] lines = text.split("\r?\n");
@@ -1085,7 +965,6 @@ public class MainActivity extends Activity {
         if (stopped || rootChecking) return;
         if (rootChecked) {
             refreshStore();
-            refreshEnv(false);
             return;
         }
         rootChecking = true;
@@ -1107,7 +986,6 @@ public class MainActivity extends Activity {
                         render();
                         refreshGuide();
                         refreshStore();
-                        refreshEnv(false);
                         if (!hookChecked) refreshHook();
                     }
                 });
@@ -1136,7 +1014,8 @@ public class MainActivity extends Activity {
         boolean locked = themesState.startsWith("已锁定");
         if (!picked) return 1;
         if (!appliedConfirmed()) return 2;
-        if (!locked) return 3;
+        // ThemeFree（商店按钮层/试用层）已并入主程序：试用到期不会恢复默认，
+        // 锁定不再是必需步骤；保留「手动操作」里的锁定按钮作为可选保险。
         return 4;
     }
 
@@ -1165,7 +1044,7 @@ public class MainActivity extends Activity {
         switch (step) {
             case 1: return "第 1 步 / 共 3 步：选择主题文件";
             case 2: return "第 2 步 / 共 3 步：在商店应用主题";
-            case 3: return "第 3 步 / 共 3 步：锁定主题";
+            case 3: return "第 3 步（可选）：锁定主题";
             default: return "主题引导已完成";
         }
     }
@@ -1185,8 +1064,8 @@ public class MainActivity extends Activity {
                 return "试用到期后，商店可能恢复默认主题。锁定会限制商店运行和缓存写入，以阻止恢复；效果因系统和商店版本而异。\n"
                         + "更换主题前请先解锁。";
             default:
-                return "本次应用确认与锁定步骤已完成，不代表持续检测到主题仍在生效。\n"
-                        + "如需更换，点「更换主题」并按提示操作；资源缺失可使用「深色适配」中的补齐功能。";
+                return "主题已应用并确认；防试用回退由模块内置（商店按钮层）接管，锁定不再是必需步骤。\n"
+                        + "如需更换，点「更换主题」并按提示操作；需要额外保险可在「手动操作」里锁定。\n";
         }
     }
 
@@ -1253,6 +1132,8 @@ public class MainActivity extends Activity {
                 .setPositiveButton("前往我的资源", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
+                        // 换主题一律回到第 1 步：清掉这次的选择，免得回来还停在第 2 步确认旧文件
+                        resetForNewTheme();
                         unlockAndOpenStore();
                     }
                 })
@@ -1930,31 +1811,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void refreshEnv(boolean force) {
-        if (stopped || envChecking) return;
-        long now = System.currentTimeMillis();
-        if (!force && env != null && now - envCheckedAt < 30000) return;
-        envCheckedAt = now;
-        envChecking = true;
-        submit(new Runnable() {
-            @Override
-            public void run() {
-                boolean darkNow = (getResources().getConfiguration().uiMode
-                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-                final EnvCheck.Report report = EnvCheck.run(darkNow);
-                post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (stopped) return;
-                        envChecking = false;
-                        env = report;
-                        renderEnv();
-                    }
-                });
-            }
-        });
-    }
 
     private String describe(String state, boolean suspended, boolean timeout) {
         String suffix = suspended ? " · 商店已冻结" : "";
@@ -2365,31 +2221,6 @@ public class MainActivity extends Activity {
         handoffTheme(uri);
     }
 
-    private void installTheme() {
-        if (prefs.getString("theme_uri", "").isEmpty()) {
-            toast("还没选择主题文件");
-            return;
-        }
-        if (!canShowDialog()) {
-            pendingInstallRisk = true;
-            toast("已选好 .theme；回到界面后确认补齐");
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("补齐主题资源")
-                .setMessage("部分系统不会完整加载主题中的应用资源，联系人、短信等界面可能缺少适配。\n\n"
-                        + "此操作从已选 .theme 提取可用资源并准备模块缓存，"
-                        + "供适配应用读取。补齐不等于应用主题，请先在商店完成应用。\n\n"
-                        + "不会写入 /data/theme 或修改主题原文件。无有效主题时不注入背景；完成后需重新打开目标应用。")
-                .setPositiveButton("开始补齐", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        doInstallTheme();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
 
     /** 选中的 .theme 交给主题商店：流式直写 Download/MCTGA，再打开商店详情页，不写 /data/theme。 */
     private void handoffTheme(final Uri uri) {
@@ -2678,7 +2509,6 @@ public class MainActivity extends Activity {
                         setLog("最近操作：" + msg + (det.isEmpty() ? "" : "\n" + det));
                         toast(msg);
                         refresh();
-                        refreshEnv(true);
                     }
                 });
             }
@@ -2919,52 +2749,7 @@ public class MainActivity extends Activity {
     }
 
 
-    private void oneKey() {
-        if (!rootReady) {
-            showDarkChannelHint("停止适配应用并重启 SystemUI");
-            return;
-        }
-        toast("正在检查主题…");
-        submit(new Runnable() {
-            @Override
-            public void run() {
-                ShellRunner.Result probe = RootShell.shell(
-                        "test -f /data/theme/com.android.settings && echo THEME_YES || echo THEME_NO", 8000);
-                if (!probe.out.contains("THEME_YES")) {
-                    post(new Runnable() {
-                        @Override
-                        public void run() {
-                            setLog("最近操作：主题还没应用，先去主题商店应用一次");
-                            toast("请先在主题商店应用主题");
-                        }
-                    });
-                    return;
-                }
-                ShellRunner.Result stop = RootShell.shell(forceStopScript(), 25000);
-                final boolean ok = stop.ok();
-                post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (ok) {
-                            setLog("最近操作：停止适配应用及重启 SystemUI 的命令已执行；请重新打开应用检查效果。");
-                            toast("命令已执行。请重新打开目标应用，检查资源是否生效。");
-                        } else {
-                            setLog("最近操作：重启未确认\n" + stop.text());
-                            toast("重启未确认，请查看诊断");
-                        }
-                        refresh();
-                    }
-                });
-            }
-        });
-    }
 
-    private String forceStopScript() {
-        StringBuilder sb = new StringBuilder();
-        for (String pkg : ADAPTED_APPS) sb.append("am force-stop ").append(pkg).append("; ");
-        sb.append("killall com.android.systemui");
-        return sb.toString();
-    }
 
     /** 统一的提示弹窗；不在前台就退化成 toast。 */
     private void showHint(String title, String message, String shortToast) {
@@ -2979,60 +2764,6 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** 深色适配靠 LSPosed 生效；只有开关写系统设置 / 重启应用才需要特权。 */
-    private void showDarkChannelHint(String why) {
-        showHint("检查深色适配权限",
-                "深色适配需要 Root、已启用的 LSPosed 模块及正确作用域，并且系统已应用主题。\n\n"
-                        + "当前操作：" + why + "。请检查所需权限与服务状态。\n\n"
-                        + "权限恢复后，请结束并重新打开目标应用。无有效主题时，模块保留原生界面。",
-                "请检查 Root 和 LSPosed；" + why + " 需要 Root 或 Shizuku");
-    }
-
-    // ================================================================ 深色适配开关
-
-    private boolean darkOn() {
-        try {
-            return Settings.Global.getInt(getContentResolver(), "mctga_dark_attach", 1) != 0;
-        } catch (Throwable t) {
-            return true;
-        }
-    }
-
-    private String darkSwitchText() {
-        return darkOn() ? "深色适配：已开启（点击关闭）" : "深色适配：已关闭（点击开启）";
-    }
-
-    private void toggleDark() {
-        if (!channelReady()) {
-            showDarkChannelHint("切换开关要写 Settings.Global");
-            return;
-        }
-        applyDarkToggle(!darkOn());
-    }
-
-    private void applyDarkToggle(final boolean next) {
-        final boolean viaShizuku = useShizukuChannel();
-        toast(next ? "正在开启深色适配…" : "正在关闭深色适配…");
-        submit(new Runnable() {
-            @Override
-            public void run() {
-                final ShellRunner.Result r = sh("settings put global mctga_dark_attach "
-                        + (next ? "1" : "0"), 12000, viaShizuku);
-                post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (r.ok()) {
-                            toast(next ? "已开启，重启目标应用后生效"
-                                    : "已关闭，重启目标应用后回到系统配色");
-                        } else {
-                            toast("写入失败：" + r.err.trim());
-                        }
-                        renderEnv();
-                    }
-                });
-            }
-        });
-    }
 
     private void shizukuSetup() {
         if (ShizukuBridge.granted()) {
@@ -3185,7 +2916,6 @@ public class MainActivity extends Activity {
                         : (hookReady ? "运行中" : "未运行")) : "检测中").append('\n');
                 sb.append("通道：").append(channelText)
                         .append('（').append(viaShizuku ? "Shizuku" : "Root").append("）\n");
-                sb.append("深色开关：").append(darkOn() ? "已开启" : "已关闭").append('\n');
                 sb.append("商店：").append(storePkg.isEmpty() ? "未确定" : storePkg).append('\n');
                 sb.append("商店状态：").append(storeSuspendedKnown
                         ? (storeSuspended ? "已冻结" : "正常") : "未知").append('\n');
@@ -3193,7 +2923,6 @@ public class MainActivity extends Activity {
                 sb.append("主题文件：").append(prefs.getString("theme_name", "无")).append('\n');
                 String le = prefs.getString("last_error", "");
                 if (!le.isEmpty()) sb.append("最近错误：").append(le).append('\n');
-                if (env != null) sb.append("深色环境：").append(env.verdict).append('\n');
                 java.io.File dir = new java.io.File(getFilesDir(), "theme-packs");
                 java.io.File[] packs = dir.listFiles();
                 if (packs == null || packs.length == 0) {
@@ -3275,7 +3004,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 深色适配目前只支持 ColorOS 17。 */
 
     private String readProp(String key) {
         try {
@@ -3310,10 +3038,9 @@ public class MainActivity extends Activity {
                 + "版本 " + ver() + "（versionCode " + vcode() + "）\n"
                 + "包名 xwdy.deepseek.test\n\n"
                 + "功能\n"
-                + "· 深色适配：通过 LSPosed 加载主题资源，需启用模块并选择作用域。\n"
                 + "· 主题常驻：限制商店运行与缓存写入，以阻止试用到期恢复。\n\n"
                 + "系统门槛为 ColorOS 11+ / realme UI 2.0+。具体兼容性取决于系统及应用版本。\n\n"
-                + "主题常驻需要可用的 Shizuku 或 Root 通道；深色适配需要 Root 与 LSPosed。"
+                + "主题常驻需要可用的 Shizuku 或 Root 通道。"
                 + "无有效主题时不注入背景。本应用不提供主题素材。");
         box.addView(t);
 
@@ -3560,28 +3287,4 @@ public class MainActivity extends Activity {
         return r.ok() && want.equals(r.out.trim());
     }
 
-    private String systemUiRestartText() {
-        return "切换深浅色时重启 SystemUI（可能黑屏）："
-                + ("1".equals(OsVersion.prop("persist.mctga.systemui_restart")) ? "开" : "关");
-    }
-
-    /** 由用户决定切深浅色时要不要重启 SystemUI（重启会让配置/背景立刻生效，但会黑屏一下）。 */
-    private void toggleSystemUiRestart() {
-        final boolean next = !"1".equals(OsVersion.prop("persist.mctga.systemui_restart"));
-        submit(new Runnable() {
-            @Override
-            public void run() {
-                final boolean confirmed = writeBooleanProperty("persist.mctga.systemui_restart", next);
-                post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (btnRestart != null) btnRestart.setText(systemUiRestartText());
-                        if (!confirmed) { toast("写入未确认，开关显示实际状态"); return; }
-                        toast(next ? "已开启：切深浅色会重启 SystemUI（会黑屏一下）"
-                                : "已关闭：切深浅色不再重启 SystemUI");
-                    }
-                });
-            }
-        });
-    }
 }
