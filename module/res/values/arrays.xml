@@ -1,27 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 0.5.9-beta24：深色适配已临时移除，模块只 hook 主题商店。
+         恢复深色适配时把原 22 项作用域从备份里还原。 -->
     <string-array name="xposed_scope">
-        <item>com.android.settings</item>
-        <item>com.android.systemui</item>
-        <item>com.android.contacts</item>
-        <item>com.android.mms</item>
-        <item>com.coloros.filemanager</item>
-        <item>com.coloros.alarmclock</item>
-        <item>com.coloros.calendar</item>
-        <item>com.coloros.soundrecorder</item>
-        <item>com.coloros.gallery3d</item>
-        <item>com.coloros.video</item>
-        <item>com.coloros.digitalwellbeing</item>
-        <item>com.coloros.familyguard</item>
-        <item>com.heytap.cloud</item>
-        <item>com.heytap.health</item>
         <item>com.heytap.themestore</item>
-        <item>com.heytap.speechassist</item>
-        <item>com.oplus.aimemory</item>
-        <item>com.oplus.tips</item>
-        <item>com.coloros.shortcuts</item>
-        <item>com.android.stk</item>
-        <item>com.oplus.wirelesssettings</item>
-        <item>com.oplus.linker</item>
     </string-array>
 </resources>
