@@ -1,21 +1,25 @@
 # MCTGA · ColorOS 主题增强
 
-让 ColorOS 17 在深色模式下也能加载 `.theme` 主题，并补齐主题引擎不会解压的联系人 / 短信主题包。
+让第三方 `.theme` 主题在 ColorOS 上应用后不被「试用到期」恢复成默认主题。
+
+> **0.6 起，深色适配（把主题插画/配色注入不读主题资源的应用）已从主程序移除**，待重构后另行发布。
+> **本仓库是开源版**：不包含「主题商店按钮层 / 试用层」的 hook 实现，用本仓库源码构建的 APK 不会修改主题商店，
+> 只保留应用主体（交给主题商店、锁定/冻结、引导、诊断、云控）。
 
 - 包名：`xwdy.deepseek.test`
-- 版本：`0.5.8`（versionCode 228）；云控配置带 ECDSA 签名，改完配置跑 `tools/sign-cloud.sh --upload`
+- 版本：`0.6`（versionCode 253）；云控配置带 ECDSA 签名，改完配置跑 `tools/sign-cloud.sh --upload`
 - 系统门槛：ColorOS 11+ / realme UI 2.0+；跨版本兼容仍需对应设备验证，不能把本机测试等同全机型通过。
 
 ## 功能
 
 | 功能 | 说明 | 依赖 |
 |---|---|---|
-| 深色模式主题适配 | 夜间强制加载主题 zip、`drawable` 重定向到 `drawable-night-xxhdpi` | LSPosed |
-| 顶栏黑块清理 | 清理 appbar / toolbar / header 背景，拦截 `setBackground*` | LSPosed |
-| 联系人 / 短信补齐 | 从 `.theme` 取对应主题包，写入应用数据目录，模块注入目标进程；**不改 `/data/theme`** | LSPosed + Root/Shizuku |
 | 交给主题商店 | 选 `.theme` 后复制到 `Download/MCTGA` 并打开商店详情页，由商店写入 | 无 |
-| 主题锁定 / 解锁 | `Themes` 空文件 + `pm suspend`，防止试用到期恢复默认 | Root / Shizuku |
+| 主题锁定 / 解锁 | `Themes` 空文件 + `pm suspend`，作为额外保险 | Root / Shizuku |
 | 诊断 | 一键收集状态与通道输出，可复制 / 分享 | 无 |
+
+深色适配（背景注入、顶栏黑块清理、联系人/短信补齐、SystemUI 配色）已在 0.6 移除，改完再回来。
+本仓库开源版不含主题商店侧的 hook，模块装上也只打日志，不改变商店行为。
 
 ## 环境要求
 
@@ -25,17 +29,17 @@
 
 ## 安装
 
-1. 安装 `out/MCTGA-0.5.8.apk`（或在工程根目录执行 `sh install.sh`）
-2. LSPosed 中启用模块，作用域按 `module/res/values/arrays.xml` 勾满 **22 个包**
+1. 安装 `out/MCTGA-0.6.apk`（或在工程根目录执行 `sh install.sh`）
+2. LSPosed 中启用模块，作用域勾选 **主题商店（`com.heytap.themestore`）**，按 `module/res/values/arrays.xml`
 3. 给 MCTGA 授予 Root（KernelSU / Magisk）或 Shizuku 授权
 
-> 「附加 · 深色适配」仅在 Root 与 LSPosed 守护进程探测就绪时显示；无密码门。模块启用和作用域是否正确还需在 LSPosed 确认。
+> 0.5.9-beta24 起模块只为主题商店工作，其它包不再被注入；装完/改完要 `am force-stop com.heytap.themestore` 让新代码进进程。
 
 ## 使用
 
-1. 在 MCTGA 选 `.theme` → 交给主题商店 → 商店里点「免费试用」
-2. 回到 MCTGA 点「补齐联系人/短信主题包」，让深色模式下的联系人 / 短信也套上主题
-3. 需要防止试用到期恢复默认时点「锁定主题」；换主题前先「解锁」
+1. 在 MCTGA 选 `.theme` → 交给主题商店 → 商店里点「应用」（试用层的 hook 已内置）
+2. 需要额外保险时可在「手动操作」里「锁定主题」；换主题前先「解锁」
+3. 换主题后 `am force-stop` 目标应用，进程里 mmap 的旧素材才会换掉
 
 ## 构建
 
@@ -51,10 +55,9 @@ sh build.sh
 
 ## 已知限制
 
-- 每次重新应用主题后需要再点一次「补齐联系人/短信主题包」
+- 0.5.9-beta24 起没有深色适配：设置、SystemUI 等界面回到系统原生配色
+- 主题商店更新可能清空 `Android/data/com.heytap.themestore/files`，此时「锁定目录」会显示读不了；重建成 0 字节 `files/Themes` 即恢复
 - 主题商店的「默认主题」详情页没有对外入口，只能打开「我的资源」列表再点进去
-- 控制中心面板背景不是主题资源，只能显示系统模糊层
-- 主题包按 `themeOsVersion` 选变体；变体缺 `-night` 时会从同名基础包补同名夜间图
 
 ## 许可
 
@@ -69,6 +72,7 @@ GPL-3.0 + Commons Clause，见 `LICENSE`。基于 **fuck COS dark mod theme** �
 
 - 构建前统一校验 `tools/toolchain.env`；缺原密钥会停止，不会自动换证书。`D8_JAR` 可指向同哈希的 9.4.34 文件。
 - `sh tests/run.sh`：24 项隔离逻辑回归；它使用最小 Android View 替身，不代表真机 UI 全面通过。
+- 修改范围与未完成项见 `docs/更新总集.md`，真机结果见 `docs/0.5.5-测试记录.md`。本轮不重写整体 UI、不迁移主题缓存协议、不改变云控签名格式。
 
 ### 0.5.6 无主题时停用注入
 
@@ -85,5 +89,7 @@ GPL-3.0 + Commons Clause，见 `LICENSE`。基于 **fuck COS dark mod theme** �
 | 0.5.6 | 226 | 2026-11-18 | 新增 `AppliedTheme` 门槛：只有 `/data/theme` 根目录真实有效的 `com.*` ZIP 才允许注入；旧缓存、下载的 `.theme`、残留 UUID 都不算 |
 | 0.5.7 | 227 | 2026-11-18 | 主应用文案统一：152 种/154 处字符串，默认文本表 163 项（`tools/CopyCatalog.java` 生成），旧覆盖备份迁移 |
 | 0.5.8 | 228 | 2026-11-18 | 现有单页 UI 优化：设备/手动操作/更多选项/帮助改为可折叠区，按钮自适应高度 ≥48dp，窄屏 <380dp 与 fontScale >1.15 走纵向分支，辅助文字对比度提升；业务逻辑未改 |
+| 0.5.9-beta24 | 252 | 2026-11-29 | **深色适配整体移除**（临时）：`Hook.java` 60 KB→5 KB 只留主题商店按钮层/试用层，删 `SettingsDark.java`，主界面深色整节 UI/开关/补齐弹窗/SystemUI 重启一并删除，`xposed_scope` 22→1。原实现备份在 `备份/深色适配-20261129` |
+| 0.6 | 253 | 2026-11-29 | 版本名从 `0.5.9-beta24` 转正式线 `0.6`（行为不变，仍是深色适配已移除的纯主题常驻版）；准备开源发布 |
 
-完整逐版本改动由维护者单独记录，不随仓库发布；各版本测试范围见对应 Release 说明。
+完整逐版本改动见 `docs/更新总集.md`（每条含"改了什么／为什么／影响面"），各版本测试范围见 `docs/0.5.x-测试记录.md`。
