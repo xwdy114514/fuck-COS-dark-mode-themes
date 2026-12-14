@@ -1,8 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 0.5.9-beta24：深色适配已临时移除，模块只 hook 主题商店。
-         恢复深色适配时把原 22 项作用域从备份里还原。 -->
+    <!-- 深色注入（原 DarkInject）+ 主题商店：合并后共 41 项。
+         删任何一项都会让对应应用失去深色适配，改完要在 LSPosed 里重新勾作用域。 -->
     <string-array name="xposed_scope">
+        <item>com.android.settings</item>
+        <item>com.oplus.wirelesssettings</item>
+        <item>com.android.phone</item>
+        <item>com.coloros.smartsidebar</item>
+        <item>com.oplus.contentportal</item>
+        <item>com.oplus.pscanvas</item>
+        <item>com.oplus.riderMode</item>
+        <item>com.coloros.oshare</item>
+        <item>com.coloros.sharescreen</item>
+        <item>com.android.printspooler</item>
+        <item>com.oplus.linker</item>
+        <item>com.oplus.multiapp</item>
+        <item>com.android.permissioncontroller</item>
+        <item>com.coloros.operationManual</item>
+        <item>com.oplus.pantanal.ums</item>
+        <item>com.finshell.wallet</item>
+        <item>com.heytap.accessory</item>
+        <item>com.oplus.notificationmanager</item>
+        <item>com.oplus.sos</item>
+        <item>com.oplus.securitypermission</item>
+        <item>com.oplus.battery</item>
+        <item>com.coloros.accessibilityassistant</item>
+        <item>com.oplus.aiunit</item>
+        <item>com.oplus.pay</item>
+        <item>com.coloros.systemclone</item>
+        <item>com.oplus.tips</item>
+        <item>com.coloros.filemanager</item>
+        <item>com.coloros.alarmclock</item>
+        <item>com.coloros.calendar</item>
+        <item>com.coloros.calculator</item>
+        <item>com.android.systemui</item>
+        <item>com.android.contacts</item>
+        <item>com.android.mms</item>
+        <item>com.coloros.soundrecorder</item>
+        <item>com.coloros.digitalwellbeing</item>
+        <item>com.coloros.familyguard</item>
+        <item>com.heytap.cloud</item>
+        <item>com.heytap.health</item>
+        <item>com.oplus.tips</item>
+        <item>com.coloros.shortcuts</item>
+        <item>com.oplus.aimemory</item>
+        <item>com.heytap.speechassist</item>
         <item>com.heytap.themestore</item>
     </string-array>
 </resources>

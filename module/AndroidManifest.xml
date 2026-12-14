@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="xwdy.deepseek.test"
-    android:versionCode="254"
-    android:versionName="0.6.1">
-
+    android:versionCode="274"
+    android:versionName="0.6.17">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
 
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
@@ -28,6 +27,11 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="MCTGA"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <activity
+            android:name=".MixActivity"
+            android:exported="false"
+            android:label="主题混搭" />
 
         <activity
             android:name=".MainActivity"

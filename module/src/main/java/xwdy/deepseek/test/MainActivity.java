@@ -55,22 +55,31 @@ import rikka.shizuku.Shizuku;
  */
 public class MainActivity extends Activity {
 
-    private static final int COLOR_BG_TOP = 0xFF0D0E11;
-    private static final int COLOR_BG_BOTTOM = 0xFF15171C;
-    private static final int COLOR_CARD = 0xFF1A1C22;
-    private static final int COLOR_CARD_ALT = 0xFF202228;
-    private static final int COLOR_LINE = 0x24FFFFFF;
-    private static final int COLOR_TEXT = 0xFFF1F0F5;
-    private static final int COLOR_SUB = 0xFFB5B9C4;
-    private static final int COLOR_FAINT = 0xFF9DA5B4;
-    private static final int COLOR_ACCENT = 0xFF4ADE80;
-    private static final int COLOR_ACCENT_DEEP = 0xFF1F6E43;
-    private static final int COLOR_WARN = 0xFFFFB86B;
-    private static final int COLOR_BAD = 0xFFF87171;
+    /**
+     * ColorOS 令牌：颜色/圆角全部取自本机系统 Settings 的 coui_ 资源实测值——
+     * 卡片 #FFFFFFFF（夜间 10% 白）、页面底 #FFF0F1F2、分割线 #26000000、
+     * 箭头 #33000000、卡片圆角 12dp、按钮胶囊半径 21.5dp、强调绿 #FF00BD13。
+     * 刻意不是 static final：要在 onCreate 里按系统深浅色选一套。
+     */
+    private boolean night;
+    private int COLOR_BG_TOP;
+    private int COLOR_BG_BOTTOM;
+    private int COLOR_CARD;
+    private int COLOR_CARD_ALT;
+    private int COLOR_LINE;
+    private int COLOR_TEXT;
+    private int COLOR_SUB;
+    private int COLOR_FAINT;
+    private int COLOR_ACCENT;
+    private int COLOR_ACCENT_DEEP;
+    private int COLOR_WARN;
+    private int COLOR_BAD;
+    private int COLOR_ACCENT_FILL;
 
     private static final int BTN_PRIMARY = 0;
     private static final int BTN_SECONDARY = 1;
     private static final int BTN_GHOST = 2;
+    private static final int BTN_TEXT = 3;
 
     private static final String PREFS = "cfg";
     private static final int REQ_PICK = 1;
@@ -179,8 +188,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        initTokens();
         OsVersion.check();
         prefs = getSharedPreferences(PREFS, 0);
+        officialBuild = Integrity.isOfficial(this);
         if (!osAllowed()) {
             showBlockedScreen();
             return;
@@ -203,6 +214,7 @@ public class MainActivity extends Activity {
         // 先把「文件还在不在」按旧记录乐观处理，refreshGuide 拿到真实结果后再纠正，避免首帧闪一下第 1 步
         themeUriOk = !prefs.getString("theme_uri", "").isEmpty();
         cleanupCacheCopies();
+        if (!officialBuild) showUnofficialWarning();
     }
 
     @Override
@@ -218,6 +230,8 @@ public class MainActivity extends Activity {
         if (!rootChecking) rootChecked = false;
         if (!hookChecking) hookChecked = false;
         refresh();
+        askAllFilesAccess();
+        applyStatusBarIcons();
         refreshGuide();
         // 从文件选择器返回时 onActivityResult 先于 onResume，风险确认对话框会弹不出来；
         // 这里补一次，等界面真正回到前台再问，而不是只丢一句 toast。
@@ -314,18 +328,25 @@ public class MainActivity extends Activity {
         });
     }
 
+    private android.widget.Switch swLock;
+    private android.widget.Switch swFreeze;
+    private boolean syncingToggles;
+    private final View[] stepBars = new View[3];
+
+    /** 主界面：ColorOS 设置式分组——标题区 → 状态卡 → 主题常驻 → 工具 → 更多 → 日志 → 说明。 */
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{COLOR_BG_TOP, COLOR_BG_BOTTOM}));
+        scroll.setBackgroundColor(COLOR_BG_TOP);
         scroll.setFillViewport(true);
-        scroll.setClipToPadding(true);
+        scroll.setClipToPadding(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(16), dp(18), dp(24));
+        root.setPadding(dp(16), 0, dp(16), dp(28));
         scroll.addView(root);
         setContentView(scroll);
+        applyThemeBg(scroll);
+        applyStatusBarIcons();
         bindTextOverride();
         loadCloud();
         scroll.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -337,72 +358,65 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 标题
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("MCTGA");
-        title.setTextSize(25);
-        title.setAccessibilityHeading(true);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(COLOR_TEXT);
-        title.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        head.addView(title);
-        TextView ver = new TextView(this);
-        ver.setText(ver());
-        ver.setTextSize(11);
-        ver.setTextColor(COLOR_SUB);
-        ver.setPadding(dp(10), dp(4), dp(10), dp(4));
-        ver.setBackground(rounded(COLOR_CARD, 0, 20));
-        head.addView(ver);
-        root.addView(head);
+        // ===== 标题区 =====
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(4), dp(20), dp(4), dp(2));
+        root.addView(header);
 
-        TextView sub = new TextView(this);
-        sub.setText("主题常驻");
-        sub.setTextSize(11.5f);
-        sub.setTextColor(COLOR_FAINT);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("MCTGA", 26, COLOR_TEXT, Typeface.BOLD);
+        title.setAccessibilityHeading(true);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ver = text(ver(), 11.5f, COLOR_SUB, Typeface.NORMAL);
+        ver.setPadding(dp(9), dp(3), dp(9), dp(3));
+        ver.setBackground(rounded(COLOR_CARD_ALT, 0, 9));
+        titleRow.addView(ver);
+        header.addView(titleRow);
+
+        TextView sub = text("主题常驻 · 只读主题素材，不写入系统主题目录",
+                12.5f, COLOR_FAINT, Typeface.NORMAL);
         sub.setPadding(0, dp(6), 0, 0);
-        root.addView(sub);
-        addCloudNotice(root);
-        tvSystem = new TextView(this);
-        tvSystem.setTextSize(11.5f);
+        header.addView(sub);
+
+        addCloudNotice(header);
+
+        tvSystem = text("", 12, COLOR_SUB, Typeface.NORMAL);
         tvSystem.setLineSpacing(dp(3), 1f);
         tvSystem.setPadding(0, dp(8), 0, 0);
+        header.addView(tvSystem);
 
+        // ===== 状态卡（行式，平铺，不再折叠）=====
+        LinearLayout status = cardBlock();
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.topMargin = dp(14);
+        status.setLayoutParams(stLp);
+        tvStoreState = valueRow(status, "商店状态", true);
+        tvThemes = valueRow(status, "锁定目录", true);
+        tvStore = valueRow(status, "主题商店", true);
+        tvRoot = valueRow(status, "Root", true);
+        tvShizuku = valueRow(status, "Shizuku", true);
+        tvChannel = valueRow(status, "权限通道", false);
 
-        // 主状态卡
-        LinearLayout status = card();
-        status.setLayoutParams(marginTop(dp(16)));
-        tvStoreState = row(status, "商店状态");
-        tvThemes = row(status, "锁定目录");
-        final LinearLayout details = new LinearLayout(this);
-        details.setOrientation(LinearLayout.VERTICAL);
-        details.setVisibility(View.GONE);
-        divider(details);
-        tvStore = row(details, "主题商店");
-        tvRoot = row(details, "Root");
-        tvShizuku = row(details, "Shizuku");
-        tvChannel = row(details, "权限通道");
-        divider(details);
-        addDeviceLine(details);
-        addBtn(status, disclosure("设备与权限", details));
-        status.addView(details);
+        addDeviceLine(status);
         root.addView(status);
+        // ===== 赞助（提到首屏，方便看见）=====
+        sponsorEntry(root);
 
-        // 主题常驻
-        section(root, "主题常驻");
-        LinearLayout guide = card();
-        LinearLayout.LayoutParams guideLp = marginTop(dp(6));
-        guide.setLayoutParams(guideLp);
-        guide.setBackground(rounded(COLOR_CARD_ALT, COLOR_ACCENT_DEEP, 18));
-        tvGuide = new TextView(this);
-        tvGuide.setTextSize(13f);
-        tvGuide.setTextColor(COLOR_TEXT);
+        // ===== 主题常驻 =====
+        groupTitle(root, "主题常驻");
+        LinearLayout guide = cardBlock();
+        guide.setPadding(dp(16), dp(14), dp(16), dp(16));
+        guide.addView(stepBar());
+        tvGuide = text("正在检查引导状态…", 13.5f, COLOR_TEXT, Typeface.NORMAL);
         tvGuide.setLineSpacing(dp(4), 1f);
-        tvGuide.setText("正在检查引导状态…");
+        tvGuide.setPadding(0, dp(12), 0, dp(2));
         guide.addView(tvGuide);
+
         btnGuide = button("…", BTN_PRIMARY, new Runnable() {
             @Override
             public void run() {
@@ -411,12 +425,12 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams gbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gbLp.topMargin = dp(10);
+        gbLp.topMargin = dp(14);
         btnGuide.setLayoutParams(gbLp);
         guide.addView(btnGuide);
 
-        // 引导卡里的备用按钮：第 1 步「自己在文件管理里点 .theme」，第 2 步「退回上一步」。
-        btnGuideAlt = button("…", BTN_GHOST, new Runnable() {
+        // 备用分支：第 1 步「自己在文件管理里点 .theme」，第 2 步「退回上一步」。
+        btnGuideAlt = button("…", BTN_TEXT, new Runnable() {
             @Override
             public void run() {
                 if (guideStep() == 1) {
@@ -429,7 +443,7 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams gaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gaLp.topMargin = dp(8);
+        gaLp.topMargin = dp(4);
         btnGuideAlt.setLayoutParams(gaLp);
         btnGuideAlt.setVisibility(View.GONE);
         guide.addView(btnGuideAlt);
@@ -441,11 +455,10 @@ public class MainActivity extends Activity {
         guide.addView(guideList);
         root.addView(guide);
 
-        final LinearLayout manual = new LinearLayout(this);
-        manual.setOrientation(LinearLayout.VERTICAL);
-        manual.setVisibility(View.GONE);
-        addBtn(root, disclosure("手动操作", manual));
-        root.addView(manual);
+        // ===== 工具 =====
+        groupTitle(root, "工具");
+        LinearLayout tools = cardBlock();
+        tools.setPadding(dp(16), dp(14), dp(16), dp(12));
 
         btnInstall = button("选择主题文件", BTN_PRIMARY, new Runnable() {
             @Override
@@ -453,16 +466,7 @@ public class MainActivity extends Activity {
                 pickTheme();
             }
         });
-        addBtn(manual, btnInstall);
-
-        tvRiskNote = new TextView(this);
-        tvRiskNote.setTextSize(11);
-        tvRiskNote.setTextColor(COLOR_FAINT);
-        tvRiskNote.setLineSpacing(dp(3), 1f);
-        tvRiskNote.setPadding(dp(2), dp(8), dp(2), 0);
-        tvRiskNote.setText("主题文件会复制到 Download/MCTGA，"
-                + "随后打开主题商店。请在商店中完成应用；MCTGA 不写入系统主题目录。");
-        manual.addView(tvRiskNote);
+        tools.addView(btnInstall);
 
         btnStoreImport = button("打开文件管理", BTN_SECONDARY, new Runnable() {
             @Override
@@ -471,307 +475,374 @@ public class MainActivity extends Activity {
                 toast("请在文件管理中打开 .theme，再到主题商店应用。此操作不等于补齐资源。");
             }
         });
-        addBtn(manual, btnStoreImport);
+        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bsLp.topMargin = dp(8);
+        btnStoreImport.setLayoutParams(bsLp);
+        tools.addView(btnStoreImport);
 
-        tvNoRootHint = new TextView(this);
-        tvNoRootHint.setTextSize(11);
-        tvNoRootHint.setTextColor(COLOR_FAINT);
+        tvRiskNote = text("主题文件会复制到 Download/MCTGA，随后打开主题商店。"
+                + "请在商店中完成应用；MCTGA 不写入系统主题目录。",
+                11.5f, COLOR_FAINT, Typeface.NORMAL);
+        tvRiskNote.setLineSpacing(dp(3), 1f);
+        tvRiskNote.setPadding(0, dp(12), 0, dp(2));
+        tools.addView(tvRiskNote);
+
+        tvNoRootHint = text("Root 不可用；主题常驻功能可通过 Shizuku 使用。",
+                11.5f, COLOR_FAINT, Typeface.NORMAL);
         tvNoRootHint.setLineSpacing(dp(3), 1f);
-        tvNoRootHint.setPadding(dp(2), dp(8), dp(2), 0);
+        tvNoRootHint.setPadding(0, dp(4), 0, dp(2));
         tvNoRootHint.setVisibility(View.GONE);
-        tvNoRootHint.setText("Root 不可用；主题常驻功能可通过 Shizuku 使用。");
-        manual.addView(tvNoRootHint);
-        pair(manual,
-                button("锁定主题", BTN_SECONDARY, new Runnable() {
-                    @Override
-                    public void run() {
-                        changeTheme(true);
-                    }
-                }),
-                button("解锁主题", BTN_GHOST, new Runnable() {
-                    @Override
-                    public void run() {
-                        changeTheme(false);
-                    }
-                }));
-        pair(manual,
-                button("解冻商店", BTN_GHOST, new Runnable() {
-                    @Override
-                    public void run() {
-                        storeAction(true);
-                    }
-                }),
-                button("冻结商店", BTN_GHOST, new Runnable() {
-                    @Override
-                    public void run() {
-                        storeAction(false);
-                    }
-                }));
-        pair(manual,
-                button("文件管理", BTN_GHOST, new Runnable() {
-                    @Override
-                    public void run() {
-                        openFileManager();
-                    }
-                }),
-                button("刷新状态", BTN_GHOST, new Runnable() {
-                    @Override
-                    public void run() {
-                        refresh();
-                        toast("正在刷新状态…");
-                    }
-                }));
+        tools.addView(tvNoRootHint);
 
-        TextView lockHint = new TextView(this);
-        lockHint.setTextSize(11);
-        lockHint.setTextColor(COLOR_FAINT);
+        hairline(tools);
+        swLock = switchRow(tools, "锁定主题", "阻止试用到期后恢复默认");
+        swLock.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (syncingToggles) return;
+                changeTheme(checked);
+            }
+        });
+        hairline(tools);
+        swFreeze = switchRow(tools, "冻结商店", "冻结后商店无法打开");
+        swFreeze.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (syncingToggles) return;
+                storeAction(!checked);
+            }
+        });
+        hairline(tools);
+        hairline(tools);
+        navRow(tools, "主题混搭", "从商店缓存里挑区块，混成一个新主题包", new Runnable() {
+            @Override
+            public void run() {
+                startActivity(new android.content.Intent(MainActivity.this, MixActivity.class));
+            }
+        });
+        navRow(tools, "刷新状态", "重新检测商店、目录与权限通道", new Runnable() {
+            @Override
+            public void run() {
+                refresh();
+                toast("正在刷新状态…");
+            }
+        });
+        root.addView(tools);
+
+        TextView lockHint = text("锁定效果取决于系统与商店版本；锁定期间更换主题必须先关闭锁定。",
+                11.5f, COLOR_FAINT, Typeface.NORMAL);
         lockHint.setLineSpacing(dp(3), 1f);
-        lockHint.setPadding(dp(2), dp(10), dp(2), 0);
-        lockHint.setText("锁定用于阻止试用到期后恢复默认，效果取决于系统与商店版本。更换主题前请先解锁。");
+        lockHint.setPadding(dp(4), dp(8), dp(4), 0);
         root.addView(lockHint);
 
-        // 高级
-        section(root, "高级");
-        advanced = new LinearLayout(this);
-        advanced.setOrientation(LinearLayout.VERTICAL);
-        advanced.setVisibility(View.GONE);
-        member(advanced, "选择主题商店", new Runnable() {
+        // ===== 更多 =====
+        groupTitle(root, "更多");
+        advanced = cardBlock();
+        advanced.setPadding(dp(16), dp(6), dp(16), dp(6));
+        navRow(advanced, "选择主题商店", null, new Runnable() {
             @Override
             public void run() {
                 switchStore();
             }
         });
-        member(advanced, "查看诊断信息", new Runnable() {
+        hairline(advanced);
+        navRow(advanced, "查看诊断信息", "环境、通道与最近一次操作", new Runnable() {
             @Override
             public void run() {
                 showDiagnostics();
             }
         });
-        member(advanced, "赞助支持", new Runnable() {
+        hairline(advanced);
+        navRow(advanced, "重启 SystemUI", "切换深浅色后控制中心配色错乱时点这里", new Runnable() {
             @Override
             public void run() {
-                showSponsor();
+                restartSystemUiManual();
             }
         });
-        member(advanced, "关于 MCTGA", new Runnable() {
+        hairline(advanced);
+
+        navRow(advanced, "关于 MCTGA", "版本 " + ver(), new Runnable() {
             @Override
             public void run() {
                 showAbout();
             }
         });
-        addBtn(root, disclosure("更多选项", advanced));
         root.addView(advanced);
 
-        // 最近操作
-        tvLog = new TextView(this);
-        tvLog.setTextSize(11.5f);
-        tvLog.setTextColor(COLOR_SUB);
+        // ===== 最近操作 =====
+        groupTitle(root, "最近操作");
+        tvLog = text(brief(prefs.getString("last_log", "最近操作：无")),
+                12, COLOR_SUB, Typeface.NORMAL);
         tvLog.setLineSpacing(dp(3), 1f);
-        tvLog.setPadding(dp(14), dp(12), dp(14), dp(12));
-        tvLog.setBackground(rounded(COLOR_CARD, 0, 14));
-        LinearLayout.LayoutParams logLp = marginTop(dp(16));
-        tvLog.setLayoutParams(logLp);
-        tvLog.setText(brief(prefs.getString("last_log", "最近操作：无")));
+        tvLog.setPadding(dp(16), dp(14), dp(16), dp(14));
+        tvLog.setBackground(rounded(COLOR_CARD, 0, 12));
         root.addView(tvLog);
 
-        // 帮助
-        LinearLayout help = card();
-        help.setLayoutParams(marginTop(dp(16)));
-        help.setVisibility(View.GONE);
-        addBtn(root, disclosure("使用说明", help));
-        TextView helpBody = new TextView(this);
-        helpBody.setTextSize(12);
-        helpBody.setTextColor(0xFFB6B3BF);
-        helpBody.setLineSpacing(dp(4), 1f);
-        helpBody.setPadding(0, dp(10), 0, 0);
-        helpBody.setText("1. 选择主题文件，前往主题商店。\n"
+        // ===== 使用说明 =====
+        groupTitle(root, "使用说明");
+        LinearLayout help = cardBlock();
+        help.setPadding(dp(16), dp(14), dp(16), dp(14));
+        TextView helpBody = text("1. 选择主题文件，前往主题商店。\n"
                 + "2. 在商店中点「免费试用」或「应用」，完成后返回。\n"
                 + "3. 确认主题已应用，再锁定；更换前先解锁。\n\n"
-                + "更新模块或更换主题后，请结束并重新打开目标应用。重启 SystemUI 可能短暂黑屏，无需反复执行。");
+                + "更新模块或更换主题后，请结束并重新打开目标应用。"
+                + "重启 SystemUI 可能短暂黑屏，无需反复执行。",
+                12.5f, COLOR_SUB, Typeface.NORMAL);
+        helpBody.setLineSpacing(dp(4), 1f);
         help.addView(helpBody);
-        TextView helpNote = new TextView(this);
-        helpNote.setTextSize(11);
-        helpNote.setTextColor(COLOR_FAINT);
+        TextView helpNote = text("主题常驻需要 Root 或已授权的 Shizuku，且通道能访问商店目录。"
+                + "请保留主题商店，不要卸载。",
+                11.5f, COLOR_FAINT, Typeface.NORMAL);
+        helpNote.setLineSpacing(dp(3), 1f);
         helpNote.setPadding(0, dp(10), 0, 0);
-        helpNote.setText("主题常驻需要 Root 或已授权的 Shizuku，且通道能访问商店目录。"
-                + "请保留主题商店，不要卸载。");
         help.addView(helpNote);
         root.addView(help);
 
-        TextView footer = new TextView(this);
-        footer.setText("项目守则：不催主题作者做适配 · 严禁倒卖");
-        footer.setTextSize(10.5f);
-        footer.setTextColor(COLOR_FAINT);
+        TextView footer = text("项目守则：不催主题作者做适配 · 严禁倒卖",
+                10.5f, COLOR_FAINT, Typeface.NORMAL);
         footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, dp(18), 0, 0);
+        footer.setPadding(0, dp(20), 0, 0);
         root.addView(footer);
     }
 
-    private LinearLayout card() {
+    // ================================================================ ColorOS 组件
+
+    /** 按系统深浅色取一套 ColorOS 令牌。 */
+    private void initTokens() {
+        night = (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if (night) {
+            COLOR_BG_TOP = 0xFF000000;
+            COLOR_BG_BOTTOM = 0xFF000000;
+            COLOR_CARD = 0x59000000;
+            COLOR_CARD_ALT = 0x4D000000;
+            COLOR_LINE = 0x1FFFFFFF;
+            COLOR_TEXT = 0xFFE6E6E6;
+            COLOR_SUB = 0xB3FFFFFF;
+            COLOR_FAINT = 0x80FFFFFF;
+            COLOR_ACCENT = 0xFF4ED267;
+            COLOR_ACCENT_DEEP = 0xFF2E7D3A;
+            COLOR_ACCENT_FILL = 0xFF24B232;
+            COLOR_WARN = 0xFFFFB86B;
+            COLOR_BAD = 0xFFF87171;
+        } else {
+            COLOR_BG_TOP = 0xFFF0F1F2;
+            COLOR_BG_BOTTOM = 0xFFF0F1F2;
+            COLOR_CARD = 0x99FFFFFF;
+            COLOR_CARD_ALT = 0xB3FFFFFF;
+            COLOR_LINE = 0x26000000;
+            COLOR_TEXT = 0xFF000000;
+            COLOR_SUB = 0x99000000;
+            COLOR_FAINT = 0x61000000;
+            COLOR_ACCENT = 0xFF0B8A1A;
+            COLOR_ACCENT_DEEP = 0xFF00780D;
+            COLOR_ACCENT_FILL = 0xFF00BD13;
+            COLOR_WARN = 0xFFB26A00;
+            COLOR_BAD = 0xFFD32F2F;
+        }
+    }
+
+    private TextView text(CharSequence s, float size, int color, int style) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.DEFAULT, style);
+        return t;
+    }
+
+    /** 一张 ColorOS 卡片：白底、12dp 圆角、左右 16dp 内边距。 */
+    private LinearLayout cardBlock() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(14), dp(16), dp(14));
-        box.setBackground(rounded(COLOR_CARD, COLOR_LINE, 16));
+        box.setPadding(dp(16), dp(6), dp(16), dp(6));
+        box.setBackground(rounded(COLOR_CARD, 0, 12));
+        box.setClipToOutline(true);
         return box;
     }
 
-    private void section(LinearLayout parent, String title) {
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(15);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(COLOR_TEXT);
+    private void groupTitle(LinearLayout parent, String title) {
+        TextView t = text(title, 13, COLOR_SUB, Typeface.NORMAL);
         t.setAccessibilityHeading(true);
-        t.setPadding(dp(2), dp(22), 0, dp(8));
+        t.setPadding(dp(4), dp(22), 0, dp(8));
         parent.addView(t);
     }
 
-    private TextView row(LinearLayout parent, String label) {
+    private void hairline(LinearLayout parent) {
+        View line = new View(this);
+        line.setBackgroundColor(COLOR_LINE);
+        parent.addView(line, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(0.5f)));
+    }
+
+    /** 「标签 — 值」行，返回值 TextView 供 render() 改写。 */
+    private TextView valueRow(LinearLayout parent, String label, boolean dividerAfter) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, dp(5), 0, dp(5));
-        TextView l = new TextView(this);
-        l.setText(label);
-        l.setTextSize(12.5f);
-        l.setTextColor(COLOR_SUB);
-        l.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 0.36f));
-        TextView v = new TextView(this);
-        v.setTextSize(12.5f);
-        v.setTextColor(COLOR_TEXT);
+        r.setMinimumHeight(dp(42));
+        TextView l = text(label, 14.5f, COLOR_TEXT, Typeface.NORMAL);
+        r.addView(l, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.34f));
+        TextView v = text("—", 13, COLOR_SUB, Typeface.NORMAL);
         v.setGravity(Gravity.END);
-        v.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.64f));
-        v.setPadding(dp(10), 0, 0, 0);
-        r.addView(l);
-        r.addView(v);
+        r.addView(v, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.66f));
         parent.addView(r);
+        if (dividerAfter) hairline(parent);
         return v;
     }
 
-    private void divider(LinearLayout parent) {
-        View line = new View(this);
-        line.setBackgroundColor(COLOR_LINE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        lp.topMargin = dp(6);
-        lp.bottomMargin = dp(6);
-        line.setLayoutParams(lp);
-        parent.addView(line);
-    }
+    /** 可点行：标题（+ 副标题）+ 右箭头，ColorOS 设置的行样式。 */
+    private void navRow(LinearLayout parent, String title, String summary, final Runnable onClick) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(52));
 
-    private void action(LinearLayout parent, String text, int style, Runnable onClick) {
-        addBtn(parent, button(text, style, onClick));
-    }
-
-    private void addBtn(LinearLayout parent, View v) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
-        v.setLayoutParams(lp);
-        parent.addView(v);
-    }
-
-    /** Presentation-only disclosure; the controlled actions and permission gates stay unchanged. */
-    private TextView disclosure(final String label, final View content) {
-        final TextView[] control = new TextView[1];
-        final Runnable update = new Runnable() {
-            @Override public void run() {
-                boolean expanded = content.getVisibility() == View.VISIBLE;
-                control[0].setText(label + (expanded ? "  ▴" : "  ▾"));
-                control[0].setStateDescription(expanded ? "已展开" : "已收起");
-                control[0].setContentDescription(label + (expanded ? "，点击收起" : "，点击展开"));
-            }
-        };
-        control[0] = button(label, BTN_GHOST, new Runnable() {
-            @Override public void run() {
-                content.setVisibility(content.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-                update.run();
-            }
-        });
-        control[0].setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        control[0].setTextColor(COLOR_SUB);
-        update.run();
-        return control[0];
-    }
-
-    private void member(LinearLayout parent, String text, Runnable onClick) {
-        addBtn(parent, button(text, BTN_GHOST, onClick));
-    }
-
-    private void pair(LinearLayout parent, View left, View right) {
-        // Two columns only when both captions have enough room, including enlarged system fonts.
-        if (getResources().getConfiguration().screenWidthDp < 380
-                || getResources().getConfiguration().fontScale > 1.15f) {
-            addBtn(parent, left);
-            addBtn(parent, right);
-            return;
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, dp(9), dp(8), dp(9));
+        col.addView(text(title, 15, COLOR_TEXT, Typeface.NORMAL));
+        if (summary != null && !summary.isEmpty()) {
+            TextView s = text(summary, 12, COLOR_FAINT, Typeface.NORMAL);
+            s.setPadding(0, dp(3), 0, 0);
+            col.addView(s);
         }
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setLayoutParams(marginTop(dp(8)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        left.setLayoutParams(lp);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rp.leftMargin = dp(8);
-        right.setLayoutParams(rp);
-        row.addView(left);
-        row.addView(right);
-        parent.addView(row);
-    }
+        r.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-    private TextView button(String text, int style, final Runnable onClick) {
-        final TextView b = new TextView(this);
-        b.setText(text);
-        b.setTextSize(style == BTN_PRIMARY ? 15f : 14f);
-        b.setGravity(Gravity.CENTER);
-        b.setTypeface(Typeface.DEFAULT, style == BTN_PRIMARY ? Typeface.BOLD : Typeface.NORMAL);
-        b.setClickable(true);
-        b.setFocusable(true);
-        b.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        b.setMinHeight(dp(style == BTN_PRIMARY ? 52 : 48));
-        b.setPadding(dp(14), dp(12), dp(14), dp(12));
-        b.setLineSpacing(dp(2), 1f);
-        b.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName(android.widget.Button.class.getName());
-            }
-        });
+        TextView chev = text("›", 20, COLOR_FAINT, Typeface.NORMAL);
+        chev.setPadding(dp(8), 0, 0, 0);
+        r.addView(chev);
 
-        Drawable bg;
-        int ripple;
-        if (style == BTN_PRIMARY) {
-            b.setTextColor(0xFF0B2318);
-            bg = rounded(COLOR_ACCENT, 0, 14);
-            ripple = 0x330B2318;
-        } else if (style == BTN_SECONDARY) {
-            b.setTextColor(COLOR_ACCENT);
-            bg = rounded(COLOR_CARD_ALT, COLOR_ACCENT_DEEP, 14);
-            ripple = 0x224ADE80;
-        } else {
-            b.setTextColor(COLOR_TEXT);
-            bg = rounded(COLOR_CARD_ALT, COLOR_LINE, 14);
-            ripple = 0x14FFFFFF;
-        }
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), bg, null));
-        b.setOnClickListener(new View.OnClickListener() {
+        r.setClickable(true);
+        r.setFocusable(true);
+        r.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(night ? 0x1FFFFFFF : 0x14000000), null,
+                rounded(0xFFFFFFFF, 0, 12)));
+        r.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 onClick.run();
             }
         });
-        return b;
+        parent.addView(r);
     }
 
-    private LinearLayout.LayoutParams marginTop(int px) {
+    /** 赞助入口卡：放在状态卡下面，首屏就能看到。 */
+    private void sponsorEntry(LinearLayout parent) {
+        LinearLayout card = cardBlock();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = px;
-        return lp;
+        lp.topMargin = dp(12);
+        card.setLayoutParams(lp);
+        card.setPadding(dp(16), dp(4), dp(16), dp(4));
+
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(58));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, dp(10), dp(8), dp(10));
+        col.addView(text("赞助支持", 15, COLOR_ACCENT, Typeface.BOLD));
+        TextView s = text("项目完全免费，赞助不解锁任何功能", 12, COLOR_FAINT, Typeface.NORMAL);
+        s.setPadding(0, dp(3), 0, 0);
+        col.addView(s);
+        r.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r.addView(text("›", 20, COLOR_FAINT, Typeface.NORMAL));
+
+        r.setClickable(true);
+        r.setFocusable(true);
+        r.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(night ? 0x1FFFFFFF : 0x14000000), null,
+                rounded(0xFFFFFFFF, 0, 12)));
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSponsor();
+            }
+        });
+        card.addView(r);
+        parent.addView(card);
     }
 
+    /** 开关行：标题（+ 副标题）+ 系统 Switch（跟随 ColorOS 主题着色）。 */
+    private android.widget.Switch switchRow(LinearLayout parent, String title, String summary) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(56));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, dp(10), dp(10), dp(10));
+        col.addView(text(title, 15, COLOR_TEXT, Typeface.NORMAL));
+        if (summary != null && !summary.isEmpty()) {
+            TextView s = text(summary, 12, COLOR_FAINT, Typeface.NORMAL);
+            s.setLineSpacing(dp(2), 1f);
+            s.setPadding(0, dp(3), 0, 0);
+            col.addView(s);
+        }
+        r.addView(col, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setText("");
+        sw.setShowText(false);
+        sw.setSwitchMinWidth(dp(46));
+        sw.setSwitchPadding(dp(6));
+        sw.setThumbTextPadding(0);
+        sw.setPadding(0, 0, 0, 0);
+        sw.setBackgroundColor(0);
+        r.addView(sw, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        parent.addView(r);
+        return sw;
+    }
+
+    /** 引导进度：三段条，按当前步骤点亮。 */
+    private LinearLayout stepBar() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 3; i++) {
+            View v = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(3), 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            v.setLayoutParams(lp);
+            v.setBackground(rounded(COLOR_LINE, 0, 2));
+            row.addView(v);
+            stepBars[i] = v;
+        }
+        return row;
+    }
+
+    private void renderSteps(int step) {
+        for (int i = 0; i < stepBars.length; i++) {
+            if (stepBars[i] == null) continue;
+            boolean on = step > 0 && i < Math.min(step, 3);
+            stepBars[i].setBackground(rounded(on ? COLOR_ACCENT_FILL : COLOR_LINE, 0, 2));
+        }
+    }
+
+    /** 把开关状态同步成真实状态；setChecked 期间屏蔽监听，避免自己触发自己。 */
+    private void syncToggles() {
+        if (swLock == null) return;
+        syncingToggles = true;
+        try {
+            swLock.setChecked(themesState != null && themesState.startsWith("已锁定"));
+            if (swFreeze != null) {
+                swFreeze.setChecked(storeSuspendedKnown && storeSuspended);
+            }
+        } finally {
+            syncingToggles = false;
+        }
+    }
 
     private GradientDrawable rounded(int color, int strokeColor, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
@@ -783,6 +854,74 @@ public class MainActivity extends Activity {
 
     private int dp(float v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private LinearLayout.LayoutParams marginTop(int px) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = px;
+        return lp;
+    }
+
+    /** 统一按钮：主操作为 ColorOS 胶囊绿底，次级为浅底，文字按钮只有绿色文字。 */
+    private TextView button(String label, int style, final Runnable onClick) {
+        final TextView b = new TextView(this);
+        b.setText(label);
+        b.setGravity(Gravity.CENTER);
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        b.setLineSpacing(dp(2), 1f);
+        b.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host,
+                    android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+            }
+        });
+
+        Drawable bg;
+        int ripple;
+        if (style == BTN_PRIMARY) {
+            b.setTextSize(16);
+            b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            b.setTextColor(0xFFFFFFFF);
+            b.setMinHeight(dp(50));
+            b.setPadding(dp(18), dp(13), dp(18), dp(13));
+            bg = rounded(COLOR_ACCENT_FILL, 0, 25);
+            ripple = 0x33FFFFFF;
+        } else if (style == BTN_SECONDARY) {
+            b.setTextSize(15);
+            b.setTextColor(COLOR_TEXT);
+            b.setMinHeight(dp(46));
+            b.setPadding(dp(16), dp(11), dp(16), dp(11));
+            bg = rounded(COLOR_CARD_ALT, 0, 23);
+            ripple = night ? 0x1FFFFFFF : 0x14000000;
+        } else if (style == BTN_TEXT) {
+            b.setTextSize(14);
+            b.setTextColor(COLOR_ACCENT);
+            b.setMinHeight(dp(40));
+            b.setPadding(dp(8), dp(8), dp(8), dp(8));
+            bg = rounded(0x00000000, 0, 20);
+            ripple = night ? 0x14FFFFFF : 0x0D000000;
+        } else {
+            b.setTextSize(14.5f);
+            b.setTextColor(COLOR_SUB);
+            b.setMinHeight(dp(44));
+            b.setPadding(dp(16), dp(10), dp(16), dp(10));
+            bg = rounded(COLOR_CARD_ALT, 0, 22);
+            ripple = night ? 0x1FFFFFFF : 0x14000000;
+        }
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), bg, null));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onClick.run();
+            }
+        });
+        return b;
     }
 
     private void toast(String s) {
@@ -848,6 +987,7 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
+        syncToggles();
         boolean osOk = OsVersion.supported();
         boolean isColorOs = OsVersion.colorOs();
         if (!osOk) {
@@ -1072,7 +1212,7 @@ public class MainActivity extends Activity {
                         + "更换主题前请先解锁。";
             default:
                 return "主题已应用并确认；防试用回退由模块内置（商店按钮层）接管，锁定不再是必需步骤。\n"
-                        + "如需更换，点「更换主题」并按提示操作；需要额外保险可在「手动操作」里锁定。\n";
+                        + "如需更换，点「更换主题」并按提示操作；需要额外保险可在「工具」里锁定。\n";
         }
     }
 
@@ -1234,6 +1374,7 @@ public class MainActivity extends Activity {
 
     private void renderGuide() {
         if (tvGuide == null || btnGuide == null) return;
+        renderSteps(channelReady() ? guideStep() : 0);
         // 没通道什么也做不了：扫描、核对、交给商店都要 Shizuku 或 Root
         if (!channelReady()) {
             tvGuide.setText("先连接并授权 Shizuku，或授予 Root 权限\n"
@@ -1268,7 +1409,7 @@ public class MainActivity extends Activity {
             return;
         }
         tvGuide.setText(guideTitle(step) + "\n" + guideBody(step));
-        tvGuide.setTextColor(step >= 4 ? COLOR_ACCENT : COLOR_TEXT);
+        tvGuide.setTextColor(COLOR_TEXT);
         if (step >= 4) {
             btnGuide.setText("更换主题");
             btnGuide.setEnabled(true);
@@ -3134,9 +3275,36 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 把收款码存进相册，方便在微信/支付宝的扫一扫里从相册选。 */
+    private void saveQrToGallery(int resId, String name) {
+        try {
+            android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeResource(getResources(), resId);
+            if (bm == null) return;
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "MCTGA-" + name + "-赞助码.png");
+            cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_PICTURES + "/MCTGA");
+            android.net.Uri uri = getContentResolver().insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) return;
+            java.io.OutputStream os = getContentResolver().openOutputStream(uri);
+            if (os == null) return;
+            bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+            os.close();
+            toast("收款码已存到相册（Pictures/MCTGA），可在" + name + "扫一扫里从相册选");
+        } catch (Throwable t) {
+            toast("保存收款码失败：" + t.getMessage());
+        }
+    }
+
     private void addSponsorQr(LinearLayout parent, String resName, String label) {
+        final boolean wechat = resName != null && resName.contains("wechat");
+        final String targetPkg = wechat ? "com.tencent.mm" : "com.eg.android.AlipayGphone";
+        final String targetName = wechat ? "微信" : "支付宝";
+
         TextView cap = new TextView(this);
-        cap.setText(label);
+        cap.setText(label + " · 点击存相册并打开" + targetName);
         cap.setTextSize(12.5f);
         cap.setTextColor(COLOR_TEXT);
         LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(
@@ -3158,14 +3326,49 @@ public class MainActivity extends Activity {
             parent.addView(miss);
             return;
         }
+        final int resId = id;
+        View.OnClickListener click = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveQrToGallery(resId, targetName);
+                openSponsorApp(targetPkg, targetName);
+            }
+        };
+        cap.setClickable(true);
+        cap.setOnClickListener(click);
+
         ImageView iv = new ImageView(this);
-        iv.setImageResource(id);
+        iv.setImageResource(resId);
         iv.setAdjustViewBounds(true);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
+        iv.setClickable(true);
+        iv.setOnClickListener(click);
         parent.addView(iv, lp);
+    }
+
+    /** 点赞助码：拉起微信 / 支付宝 App，让用户在 App 里扫码或直接转账。 */
+    private void openSponsorApp(String targetPkg, String targetName) {
+        try {
+            Intent i = getPackageManager().getLaunchIntentForPackage(targetPkg);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent u = new Intent(Intent.ACTION_VIEW,
+                    android.net.Uri.parse(targetPkg.equals("com.tencent.mm") ? "weixin://" : "alipays://"));
+            u.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(u);
+            return;
+        } catch (Throwable ignored) {
+        }
+        toast("没检测到" + targetName + "，直接扫上面的码也能赞助");
     }
 
     /** 一行可点击的外链。 */
@@ -3218,6 +3421,144 @@ public class MainActivity extends Activity {
     /** 文案外置：布局发生变化就应用一次 texts.json 的覆盖（幂等，换过的节点打 tag）。 */
 
     /** 文案外置：布局变化即应用；另外每 800ms 检查一次 texts.json，改完立刻反映到界面。 */
+    /** 用当前主题「设置包」里的日夜窗口图当本应用背景。素材来自 /data/theme，APK 不内置。 */
+    private boolean allFilesAsked;
+
+    /** 混搭需要「所有文件访问」：未授权时自动拉起系统授权页（需要用户手动打开那个开关）。 */
+    /** 深浅色切换后 SystemUI 可能残留旧配色（控制中心变黑/花），切模式后自动重启 SystemUI 修复。 */
+    /** 手动重启 SystemUI：切深浅色后控制中心配色错乱时用（用户点按钮才执行，不自动跑）。 */
+    private void restartSystemUiManual() {
+        if (!channelReady()) {
+            showHint("重启 SystemUI", "需要 Root 或 Shizuku 才能重启 SystemUI。", "需要 Root 或 Shizuku");
+            return;
+        }
+        toast("正在重启 SystemUI…");
+        submit(new Runnable() {
+            @Override
+            public void run() {
+                sh("killall com.android.systemui", 8000, false);
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        setLog("最近操作：已重启 SystemUI");
+                        toast("SystemUI 已重启");
+                    }
+                });
+            }
+        });
+    }
+
+    private void checkUiModeRestart() {
+        try {
+            int mode = getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            int last = prefs.getInt("last_ui_mode", -1);
+            prefs.edit().putInt("last_ui_mode", mode).apply();
+            if (last == -1 || last == mode) return;
+            if (!channelReady()) return;
+            final boolean viaShizuku = false;  // killall systemui 需要 root
+            submit(new Runnable() {
+                @Override
+                public void run() {
+                    sh("killall com.android.systemui", 8000, viaShizuku);
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            setLog("最近操作：检测到深浅色切换，已重启 SystemUI（修复控制中心配色）");
+                        }
+                    });
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void askAllFilesAccess() {
+        try {
+            if (android.os.Environment.isExternalStorageManager()) return;
+            if (allFilesAsked) return;
+            allFilesAsked = true;
+            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:" + getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            toast("请打开「允许访问所有文件」，混搭功能需要它");
+        } catch (Throwable t) {
+            try {
+                Intent i2 = new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                i2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i2);
+                toast("请打开「允许访问所有文件」，混搭功能需要它");
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 浅色模式下把状态栏图标设为深色（不然浅底白图标看不清）。 */
+    private void applyStatusBarIcons() {
+        try {
+            boolean night = (getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            android.view.Window w = getWindow();
+            if (w == null) return;
+            android.view.View dv = w.getDecorView();
+            int flags = dv.getSystemUiVisibility();
+            if (night) {
+                flags &= ~android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            } else {
+                flags |= android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            dv.setSystemUiVisibility(flags);
+            try {
+                android.view.WindowInsetsController ic = w.getInsetsController();
+                if (ic != null) {
+                    ic.setSystemBarsAppearance(
+                            night ? 0 : android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+                }
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void applyThemeBg(android.view.View bgView) {
+        try {
+            final java.io.File f = new java.io.File(getCacheDir(), "theme_settings_pack.zip");
+            if (!f.exists() || f.length() < 1024) {
+                RootShell.shell("cat /data/theme/com.android.settings > '" + f.getAbsolutePath()
+                        + "' 2>/dev/null; chmod 644 '" + f.getAbsolutePath() + "'", 15000);
+            }
+            if (!f.exists() || f.length() < 1024) return;
+            boolean night = (getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            String entry = night
+                    ? "res/drawable-night-xxhdpi/coui_window_background_selector.9.png"
+                    : "res/drawable-xxhdpi/coui_window_background_selector.9.png";
+            android.graphics.Bitmap bm = null;
+            java.util.zip.ZipFile z = new java.util.zip.ZipFile(f);
+            try {
+                java.util.zip.ZipEntry e = z.getEntry(entry);
+                if (e != null) {
+                    java.io.InputStream in = z.getInputStream(e);
+                    bm = android.graphics.BitmapFactory.decodeStream(in);
+                    in.close();
+                }
+            } finally {
+                z.close();
+            }
+            if (bm == null) return;
+            android.graphics.drawable.BitmapDrawable d =
+                    new android.graphics.drawable.BitmapDrawable(getResources(), bm);
+            d.setGravity(Gravity.FILL);
+            getWindow().setBackgroundDrawable(d);
+            if (bgView != null) bgView.setBackgroundColor(0x00000000);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void bindTextOverride() {
         final android.view.View decor = getWindow().getDecorView();
         decor.getViewTreeObserver().addOnGlobalLayoutListener(
@@ -3317,6 +3658,8 @@ public class MainActivity extends Activity {
         b.show();
     }
 
+    /** 是否官方签名构建（签名自校验结果）。 */
+    private boolean officialBuild = true;
     /** 版本被停用：拦住整个界面，只能退出。 */
     private boolean cloudBlocked;
     private Cloud.Info pendingCloudDialog;
@@ -3325,6 +3668,18 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (cloudBlocked) return;
         super.onBackPressed();
+    }
+
+    /** 签名自校验失败：提示这是第三方重新打包的版本，不阻断使用。 */
+    private void showUnofficialWarning() {
+        new AlertDialog.Builder(this)
+                .setTitle("非官方版本")
+                .setMessage("此安装包的签名与本应用官方签名不一致，"
+                        + "可能是第三方下载站重新打包的版本。\n\n"
+                        + "官方版本只从作者的发布渠道获取，"
+                        + "第三方重打包的版本可能被修改过代码，存在风险。")
+                .setPositiveButton("我知道了", null)
+                .show();
     }
 
     private void showCloudBlocked(final Cloud.Info info) {
