@@ -42,6 +42,21 @@
 3. 换主题后把目标应用 `am force-stop` 一次，进程里旧的素材才会换掉
 4. 主题混搭在「工具」卡里进入
 
+## 赞助
+
+项目完全免费、没有任何付费功能；赞助是自愿的，**不解锁任何东西，也不影响任何功能**。扫码请核对收款方。
+
+<table>
+  <tr>
+    <th align="center">微信</th>
+    <th align="center">支付宝</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="module/res/drawable-nodpi/sponsor_wechat.png" width="220" alt="微信赞助码"></td>
+    <td align="center"><img src="module/res/drawable-nodpi/sponsor_alipay.png" width="220" alt="支付宝赞助码"></td>
+  </tr>
+</table>
+
 ## 构建
 
 ```sh
